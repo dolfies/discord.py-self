@@ -6101,6 +6101,7 @@ class Guild(Hashable):
         limit: Optional[int] = 100,
         before: Snowflake = MISSING,
         after: Snowflake = MISSING,
+        oldest_first: bool = MISSING,
     ) -> AsyncIterator[JoinRequest]:
         """Retrieves an :term:`asynchronous iterator` of the guild's :class:`JoinRequest`\\s.
 
@@ -6134,6 +6135,9 @@ class Guild(Hashable):
             Retrieve join requests before this join request.
         after: :class:`abc.Snowflake`
             Retrieve join requests after this join request.
+        oldest_first: :class:`bool`
+            If set to ``True``, return join requests in oldest->newest order.
+            Defaults to ``True`` if ``after`` is specified, otherwise ``False``.
 
         Raises
         -------
@@ -6182,10 +6186,21 @@ class Guild(Hashable):
 
             return data, after, limit
 
-        if after is not MISSING:
+        if oldest_first is MISSING:
+            reverse = after is not MISSING
+        else:
+            reverse = oldest_first
+
+        predicate = None
+
+        if reverse:
             strategy, state_ = _after_strategy, after
+            if before is not MISSING:
+                predicate = lambda r: int(r['id']) < before.id
         else:
             strategy, state_ = _before_strategy, before
+            if after is not MISSING:
+                predicate = lambda r: int(r['id']) > after.id
 
         while True:
             retrieve = 100 if limit is None else min(limit, 100)
@@ -6197,6 +6212,11 @@ class Guild(Hashable):
             # Terminate loop on next iteration; there's no data left after this
             if len(data) < 100:
                 limit = 0
+
+            if reverse:
+                data = reversed(data)
+            if predicate:
+                data = filter(predicate, data)
 
             for raw_request in data:
                 yield JoinRequest(data=raw_request, state=state)
