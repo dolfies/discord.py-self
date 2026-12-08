@@ -566,24 +566,26 @@ class VoiceConnectionState:
         for i in range(5):
             _log.info('Starting voice handshake (connection attempt %d)...', i + 1)
 
-            await self._voice_connect(self_deaf=self_deaf, self_mute=self_mute, self_video=self_video)
-            # Setting this unnecessarily will break reconnecting
-            if self.state is ConnectionFlowState.disconnected:
-                self.state = ConnectionFlowState.set_guild_voice_state
+            if not resume:
+                await self._voice_connect(self_deaf=self_deaf, self_mute=self_mute, self_video=self_video)
+                # Setting this unnecessarily will break reconnecting
+                if self.state is ConnectionFlowState.disconnected:
+                    self.state = ConnectionFlowState.set_guild_voice_state
 
-            await self._wait_for_state(ConnectionFlowState.got_both_voice_updates)
+                await self._wait_for_state(ConnectionFlowState.got_both_voice_updates)
 
-            _log.info('Voice handshake complete. Endpoint found: %s.', self.endpoint)
+                _log.info('Voice handshake complete. Endpoint found: %s.', self.endpoint)
 
             try:
                 self.ws = await self._connect_websocket(resume)
                 await self._handshake_websocket()
                 break
             except ConnectionClosed:
-                if reconnect:
+                if reconnect and i < 4:
                     wait = 1 + i * 2.0
                     _log.exception('Failed to connect to voice... Retrying in %ss...', wait)
                     await self.disconnect(cleanup=False)
+                    resume = False
                     await asyncio.sleep(wait)
                     continue
                 else:
@@ -871,7 +873,7 @@ class VoiceConnectionState:
                                 self_video=voice_state.self_video,
                                 resume=True,
                             )
-                        except asyncio.TimeoutError:
+                        except (asyncio.TimeoutError, ConnectionClosed):
                             _log.info('Could not resume the voice connection. Disconnecting...')
                             if self.state is not ConnectionFlowState.disconnected:
                                 await self.disconnect()
@@ -914,6 +916,9 @@ class VoiceConnectionState:
                     # at this point we've retried 5 times... let's continue the loop.
                     _log.warning('Could not connect to voice... Retrying...')
                     continue
+                except ConnectionClosed:
+                    _log.warning('Could not reconnect to voice. Giving up.')
+                    break
 
     async def _potential_reconnect(self) -> bool:
         try:
