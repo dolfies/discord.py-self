@@ -472,11 +472,15 @@ class DiscordWebSocket:
         client._connection._update_references(ws)
         _log.debug('Connected to %s.', gateway)
 
-        if not resume:
-            await ws.identify()
-            return ws
+        try:
+            if not resume:
+                await ws.identify()
+            else:
+                await ws.resume()
+        except (Exception, asyncio.CancelledError):
+            await ws.close()
+            raise
 
-        await ws.resume()
         return ws
 
     def wait_for(
