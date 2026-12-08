@@ -472,11 +472,15 @@ class DiscordWebSocket:
         client._connection._update_references(ws)
         _log.debug('Connected to %s.', gateway)
 
-        if not resume:
-            await ws.identify()
-            return ws
+        try:
+            if not resume:
+                await ws.identify()
+            else:
+                await ws.resume()
+        except (Exception, asyncio.CancelledError):
+            await ws.close()
+            raise
 
-        await ws.resume()
         return ws
 
     def wait_for(
@@ -1152,10 +1156,14 @@ class DiscordVoiceWebSocket:
         ws._max_heartbeat_timeout = 60.0
         ws.thread_id = threading.get_ident()
 
-        if resume:
-            await ws.resume()
-        else:
-            await ws.identify()
+        try:
+            if resume:
+                await ws.resume()
+            else:
+                await ws.identify()
+        except (Exception, asyncio.CancelledError):
+            await ws.close()
+            raise
 
         return ws
 
@@ -1303,6 +1311,7 @@ class DiscordVoiceWebSocket:
                 self._keep_alive.ack()
         elif op == self.RESUMED:
             _log.debug('Voice RESUME succeeded.')
+            self.secret_key = self._connection.secret_key
         elif op == self.SESSION_DESCRIPTION:
             self._connection.mode = data['mode']
             self._connection.audio_codec = data['audio_codec']
